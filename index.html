@@ -15,19 +15,21 @@
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }
   #wait { position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; text-align: center; gap: 14px; background: #f3f5f9 }
   #wait img { width: 84px; margin: auto }
+  #last { display: none; max-width: 300px; max-height: 45vh; overflow: auto; text-align: left; padding: 12px 16px; border-radius: 14px; background: #fff } #last b { display: block; margin-bottom: 6px }
   #help { display: none } #help a { display: inline-block; margin-top: 6px; padding: 11px 18px; border-radius: 14px; background: #0f9d8a; color: #fff; text-decoration: none; font-weight: 600 }
   .gone { display: none !important }
   /* dark mode follows the phone's setting, like the app inside it */
   @media (prefers-color-scheme: dark) {
     html, body, #wait { background: #121722; color: #e8ecf4 }
-    #help a { background: #2bb8a4 }
+    #help a { background: #2bb8a4 } #last { background: #1b2230 }
   }
 </style>
 </head>
 <body>
 <!-- Installable shell for the Home Inventory Apps Script web app. Shows the app full screen; it holds no data.
      The app checks who is signed in to Google and only works for accounts the database sheet is shared with. -->
-<div id="wait"><img src="icon-192.png" alt=""><div>Opening Home Inventory…</div>
+<div id="wait"><img src="icon-192.png" alt=""><div><span id="msg">Opening Home Inventory…</span></div>
+  <div id="last"></div>
   <div id="help">You may need to sign in to Google first.<br><a id="direct">Sign in to Google</a></div></div>
 <iframe id="app" title="Home Inventory" allow="clipboard-write; web-share"></iframe>
 <script>
@@ -36,7 +38,25 @@
   document.getElementById('direct').href = APP;
   // The app posts 'home-inventory-ready' once it has really loaded (signed in). Until then keep the loading screen,
   // and after a few seconds offer sign-in, which opens Google's page in this app window and then the app itself.
-  addEventListener('message', e => { if (e.data === 'home-inventory-ready') document.getElementById('wait').classList.add('gone'); });
+  const FROM = /^https:\/\/[\w-]+\.googleusercontent\.com$/; // where Google runs the app's page
+  addEventListener('message', e => {
+    if (e.data === 'home-inventory-ready') {
+      document.getElementById('wait').classList.add('gone');
+      if (FROM.test(e.origin)) e.source.postMessage({invOpen: Math.round(performance.now())}, e.origin); // shown in the app's menu: how long Google's page took
+    }
+    // The app leaves the shopping list here so it can be read while opening, or in a shop with no signal. Kept on this phone only.
+    if (Array.isArray(e.data?.invList) && FROM.test(e.origin)) try { localStorage.setItem('last-list', JSON.stringify({at: String(e.data.at), l: e.data.invList.slice(0, 200).map(String)})); } catch (x) {}
+  });
+  try {
+    const s = JSON.parse(localStorage.getItem('last-list')), box = document.getElementById('last');
+    if (s && s.l.length) {
+      const h = document.createElement('b'); h.textContent = '🛒 Shopping list, saved ' + s.at; box.append(h);
+      s.l.forEach(t => { const d = document.createElement('div'); d.textContent = '• ' + t; box.append(d); });
+      box.style.display = 'block';
+    }
+  } catch (x) {}
+  const offline = () => document.getElementById('msg').textContent = 'No internet connection. The app opens when it is back.';
+  if (!navigator.onLine) { offline(); addEventListener('online', () => location.reload()); }
   f.src = APP;
   setTimeout(() => document.getElementById('help').style.display = 'block', 8000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
